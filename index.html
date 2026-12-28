@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b16">
+<link rel="manifest" href="manifest.webmanifest">
+<title>JARVIS ROOM</title>
+<style>
+:root{color-scheme:dark;--bg:#070b16;--panel:#101a2c;--line:#1d3d68;--blue:#36a5ff;--muted:#9bb0ca;--on:#27d9a2}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#102447 0,#070b16 55%);color:#edf6ff;font:16px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{max-width:720px;margin:auto;padding:24px 16px 40px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:27px;letter-spacing:3px;margin:4px 0}.sub{color:var(--muted);font-size:13px}
+.pill{border:1px solid var(--line);border-radius:30px;padding:8px 12px;color:var(--muted);font-size:12px}
+.hero{margin:22px 0 16px;padding:20px;border:1px solid var(--line);border-radius:22px;background:linear-gradient(145deg,#122746,#0c1424);box-shadow:0 10px 40px #0005}
+.hero strong{display:block;font-size:18px}.status{color:var(--muted);font-size:13px;margin-top:7px}
+button{font:inherit;cursor:pointer;border:1px solid #28517e;border-radius:14px;padding:13px 16px;color:#eaf6ff;background:#122744}
+button.primary{background:linear-gradient(135deg,#087bd2,#2459d8);border:0;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+.connect{width:100%;margin-top:16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.device{background:#0e192a;border:1px solid var(--line);border-radius:18px;padding:16px;min-height:142px}
+.device .name{font-weight:650}.device .state{font-size:12px;color:var(--muted);margin:7px 0 14px}
+.device button{width:100%;padding:10px}.device.on{border-color:#168c72;box-shadow:inset 0 0 24px #0c765322}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.voice{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:20px;background:#0d1728}
+.voice p{color:var(--muted);font-size:13px;line-height:1.5}.voice button{width:100%;margin-top:8px}
+.log{white-space:pre-wrap;overflow-wrap:anywhere;color:#a9c7e8;font:12px ui-monospace,monospace;background:#060b13;border:1px solid #162b47;border-radius:12px;padding:12px;min-height:54px;margin-top:14px}
+footer{font-size:11px;color:#7f94ae;line-height:1.5;margin-top:18px}
+@media(max-width:380px){h1{font-size:22px}.grid{gap:8px}.device{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><div><h1>JARVIS ROOM</h1><div class="sub">SMART ROOM CONTROL SYSTEM</div></div><div class="pill" id="bleBadge">BLE · OFFLINE</div></div>
+ <section class="hero">
+  <strong id="headline">Your room, at your command.</strong>
+  <div class="status" id="status">Not connected to JARVIS-ROOM</div>
+  <button class="primary connect" id="connectBtn">CONNECT TO ESP32</button>
+ </section>
+ <div class="top"><h2 style="font-size:18px;margin:8px 0">Room devices</h2><span class="sub">4 CHANNELS</span></div>
+ <section class="grid">
+  <article class="device" id="card-fan"><div class="name">🌀 Fan</div><div class="state" id="state-fan">Status unknown</div><button data-device="fan">TURN ON</button></article>
+  <article class="device" id="card-spot"><div class="name">◉ Spot light</div><div class="state" id="state-spot">Status unknown</div><button data-device="spot">TURN ON</button></article>
+  <article class="device" id="card-white"><div class="name">☼ White light</div><div class="state" id="state-white">Status unknown</div><button data-device="white">TURN ON</button></article>
+  <article class="device" id="card-extra"><div class="name">✦ Room light 4</div><div class="state" id="state-extra">Status unknown</div><button data-device="extra">TURN ON</button></article>
+ </section>
+ <section class="actions">
+  <button id="studyBtn">STUDY MODE</button><button id="allOnBtn" class="primary">ALL ON</button>
+  <button id="allOffBtn">ALL OFF</button><button id="disconnectBtn" disabled>DISCONNECT</button>
+ </section>
+ <section class="voice">
+  <div class="top"><strong>Voice control</strong><span class="pill" id="voiceBadge">READY</span></div>
+  <p>Tap and speak: “fan on”, “spot light off”, “study mode”, “all lights on” or “all lights off”. Voice recognition uses your phone's supported speech service.</p>
+  <button id="voiceBtn">🎙 START LISTENING</button>
+ </section>
+ <div class="log" id="log">System ready. Connect to your ESP32 to begin.</div>
+ <footer>BLE service and characteristic are configured for your JARVIS-ROOM firmware. This first app sends commands; your current ESP32 sketch only logs received commands. Relay switching requires matching GPIO command-handling firmware. Use properly rated relay modules and safe mains wiring.</footer>
+</main>
+<script>
+const SERVICE_UUID='12345678-1234-1234-1234-123456789000';
+const CHAR_UUID='12345678-1234-1234-1234-123456789001';
+let device=null, server=null, characteristic=null;
+const $=id=>document.getElementById(id);
+const log=m=>{$('log').textContent=m};
+function setStatus(m,connected=false){$('status').textContent=m;$('bleBadge').textContent=connected?'BLE · CONNECTED':'BLE · OFFLINE';$('disconnectBtn').disabled=!connected}
+async function connect(){
+ if(!navigator.bluetooth){setStatus('Web Bluetooth is unavailable. Open this app in Chrome on Android.');return}
+ try{
+  $('connectBtn').disabled=true;setStatus('Searching for JARVIS-ROOM…');
+  device=await navigator.bluetooth.requestDevice({filters:[{name:'JARVIS-ROOM'}],optionalServices:[SERVICE_UUID]});
+  device.addEventListener('gattserverdisconnected',()=>{server=null;characteristic=null;setStatus('Disconnected from JARVIS-ROOM');$('connectBtn').disabled=false;log('BLE connection lost.')});
+  server=await device.gatt.connect();
+  const service=await server.getPrimaryService(SERVICE_UUID);
+  characteristic=await service.getCharacteristic(CHAR_UUID);
+  const value=await characteristic.readValue();
+  const ready=new TextDecoder().decode(value);
+  setStatus('Connected to '+device.name+' · '+ready,true);$('connectBtn').disabled=false;log('Connected. ESP32 says: '+ready);
+ }catch(e){$('connectBtn').disabled=false;setStatus('Connection not completed');log('BLE error: '+e.message)}
+}
+async function send(cmd){
+ if(!characteristic){log('Connect to JARVIS-ROOM first.');return}
+ try{await characteristic.writeValueWithResponse(new TextEncoder().encode(cmd));log('Sent: '+cmd)}
+ catch(e){log('Command failed: '+e.message)}
+}
+const map={fan:'FAN',spot:'SPOT',white:'WHITE',extra:'LIGHT4'};
+const states={fan:false,spot:false,white:false,extra:false};
+function render(k){$('state-'+k).textContent=states[k]?'ON':'OFF';$('card-'+k).classList.toggle('on',states[k]);$('card-'+k).querySelector('button').textContent=states[k]?'TURN OFF':'TURN ON'}
+document.querySelectorAll('[data-device]').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.device;const next=!states[k];send(map[k]+'_'+(next?'ON':'OFF'));states[k]=next;render(k)}));
+$('connectBtn').addEventListener('click',connect);
+$('disconnectBtn').addEventListener('click',()=>{if(device?.gatt?.connected)device.gatt.disconnect()});
+$('studyBtn').addEventListener('click',()=>send('STUDY_MODE'));
+$('allOnBtn').addEventListener('click',()=>send('ALL_ON'));
+$('allOffBtn').addEventListener('click',()=>send('ALL_OFF'));
+function voiceCommand(s){
+ const t=s.toLowerCase().replace(/[.,!?]/g,' ').replace(/\s+/g,' ').trim();
+ if(t.includes('study mode'))return send('STUDY_MODE');
+ if(t.includes('all lights on')||t.includes('all on'))return send('ALL_ON');
+ if(t.includes('all lights off')||t.includes('all off'))return send('ALL_OFF');
+ const items=[['fan','FAN'],['spot light','SPOT'],['spot','SPOT'],['white light','WHITE'],['white','WHITE'],['room light 4','LIGHT4'],['light 4','LIGHT4']];
+ for(const [word,code] of items){if(t.includes(word)){if(t.includes(' on'))return send(code+'_ON');if(t.includes(' off'))return send(code+'_OFF')}}
+ log('Heard: '+s+'. Command not recognised.');
+}
+let recognition=null;
+const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SpeechRecognition){recognition=new SpeechRecognition();recognition.continuous=false;recognition.interimResults=false;recognition.lang='en-IN';recognition.onresult=e=>voiceCommand(e.results[0][0].transcript);recognition.onend=()=>{$('voiceBadge').textContent='READY';$('voiceBtn').textContent='🎙 START LISTENING'};recognition.onerror=e=>log('Voice error: '+e.error)}
+else{$('voiceBtn').disabled=true;$('voiceBadge').textContent='UNAVAILABLE'}
+$('voiceBtn').addEventListener('click',()=>{if(!recognition)return;try{$('voiceBadge').textContent='LISTENING';$('voiceBtn').textContent='LISTENING…';recognition.start()}catch(e){log('Voice could not start: '+e.message)}});
+if('serviceWorker'in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{})}
+</script>
+</body>
+</html>
